@@ -22,28 +22,7 @@ if os.getenv('GITHUB_EVENT_NAME')=='workflow_dispatch':
     raise SystemExit(0)
 
 from engine import online,prepare,analyze,pd
-if os.getenv("GITHUB_EVENT_NAME") == "workflow_dispatch":
-    msg = EmailMessage()
-    msg["From"] = os.environ["SMTP_USER"]
-    msg["To"] = os.environ["MAIL_TO"]
-    msg["Subject"] = "Fear Velocity | Email Test"
-    msg.set_content("Fear Velocity email notifications are working.")
-
-    with smtplib.SMTP_SSL(
-        os.environ["SMTP_HOST"],
-        465,
-        context=ssl.create_default_context(),
-        timeout=30
-    ) as client:
-        client.login(
-            os.environ["SMTP_USER"],
-            os.environ["SMTP_PASSWORD"]
-        )
-        client.send_message(msg)
-
-    print("SMTP server accepted the message.")
-    raise SystemExit(0)
-    d,_=analyze(prepare(online()))
+d,_=analyze(prepare(online()))
 r=d.iloc[-1]
 today=pd.Timestamp.now(tz='America/New_York').date()
 if (today-r.name.date()).days>4: 
