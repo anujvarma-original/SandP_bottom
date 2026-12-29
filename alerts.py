@@ -19,11 +19,21 @@ if not events:
 
 if os.getenv('SMTP_HOST'):
     msg=EmailMessage()
-    msg['From']=os.environ['SMTP_USER']
-    msg['To']=os.environ['MAIL_TO']
+   msg['From'] = os.environ['SMTP_USER'].strip()
+   msg['To'] = os.environ['MAIL_TO'].strip()
     msg['Subject']=f'Fear Velocity | {r.name.date()} | {events[0]}'
     msg.set_content('\n'.join(events)+f'\nFG {r.FG:.1f} | Velocity {r.Velocity:.2f} | Acceleration {r.Acceleration:.2f}\nPoints {r.Points}/{r.Available}')
-    with smtplib.SMTP_SSL(os.environ['SMTP_HOST'],465,context=ssl.create_default_context(),timeout=30) as client:
-        client.login(msg['From'],os.environ['SMTP_PASSWORD'])
-        client.send_message(msg)
-        print("Email successfully submitted to SMTP server.")
+   with smtplib.SMTP_SSL(
+    os.environ['SMTP_HOST'].strip(),
+    465,
+    context=ssl.create_default_context(),
+    timeout=30
+    ) as client:
+
+    client.login(
+        os.environ['SMTP_USER'].strip(),
+        os.environ['SMTP_PASSWORD'].strip()
+    )
+
+    client.send_message(msg)
+    print("Email successfully submitted to SMTP server.")
