@@ -13,7 +13,9 @@ flags={'Extreme fear entered':d.FG<=20,'Acceleration turned negative':d.Accelera
        'Price recovery after extreme fear':(d.SP500>d.MA10)&(d.FG.rolling(10).min()<=20)&(d.Velocity<0)}
 events=[k for k,v in flags.items() if v.iloc[-1] and not v.iloc[-2]]
 print(events)
-if events and os.getenv('SMTP_HOST'):
+if not events:
+    events = ["Daily Market Report - No New Signals"]
+if os.getenv('SMTP_HOST'):
     msg=EmailMessage()
     msg['From']=os.environ['SMTP_USER']
     msg['To']=os.environ['MAIL_TO']
