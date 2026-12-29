@@ -16,7 +16,7 @@ if st.sidebar.button('Refresh online data'):
 n=st.sidebar.select_slider('Velocity window • sessions',[1,3,5,10,20],value=3)
 limit=st.sidebar.slider('Extreme fear • FG at or below',10,40,20)
 span=st.sidebar.selectbox('Chart history',[63,126,252,504,2520],index=2)
-st.caption('ANUJ.COM   /   MARKET RESEARCH                                      •   S&P 500')
+st.caption('STOCKANALYSIS.ORG   /   MARKET RESEARCH                                      •   S&P 500')
 st.title('Fear Velocity')
 try:
     raw=pd.read_csv(upload,index_col='Date',parse_dates=True) if upload else load()
