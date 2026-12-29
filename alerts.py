@@ -13,8 +13,10 @@ flags={'Extreme fear entered':d.FG<=20,'Acceleration turned negative':d.Accelera
        'Price recovery after extreme fear':(d.SP500>d.MA10)&(d.FG.rolling(10).min()<=20)&(d.Velocity<0)}
 events=[k for k,v in flags.items() if v.iloc[-1] and not v.iloc[-2]]
 print(events)
+
 if not events:
     events = ["Daily Market Report - No New Signals"]
+
 if os.getenv('SMTP_HOST'):
     msg=EmailMessage()
     msg['From']=os.environ['SMTP_USER']
@@ -24,3 +26,4 @@ if os.getenv('SMTP_HOST'):
     with smtplib.SMTP_SSL(os.environ['SMTP_HOST'],465,context=ssl.create_default_context(),timeout=30) as client:
         client.login(msg['From'],os.environ['SMTP_PASSWORD'])
         client.send_message(msg)
+        print("Email successfully submitted to SMTP server.")
