@@ -35,6 +35,12 @@ def cards(pairs):
     for c,(k,x) in zip(st.columns(len(pairs)),pairs):
         c.metric(k,x,border=True)
 cards([('Fear & Greed',f'{r.FG:.1f}'),(f'{n}d fear velocity',fmt(r.Velocity)),('Acceleration',fmt(r.Acceleration)),('S&P vs 200d MA',fmt(100*(r.SP500/r.MA200-1))+'%'),('Evidence points',f'{r.Points} / {r.Available}')])
+with st.expander(f'How to read {n}d fear velocity'):
+    prior=d.FG.iloc[-n-1]
+    st.write(f'Average change in fear per trading session = (Fear & Greed {n} sessions ago − latest Fear & Greed) ÷ {n}.')
+    if pd.notna(r.Velocity):
+        st.write(f'({prior:.3f} − {r.FG:.3f}) ÷ {n} ≈ {r.Velocity:+.2f} points per session.')
+    st.caption('Positive means fear rose, negative means it eased. Zero means no net change. Acceleration compares this velocity with the previous equal-length window.')
 st.subheader(r.Phase)
 st.write(f"Fear is {r.Fear:.1f} out of 100. Positive velocity means fear is rising. Negative acceleration means velocity is falling. Extreme fear streak • {r.Streak} sessions.")
 if r.Divergence: st.info('S&P closed below its previous 20-session low while fear stayed below its prior peak.')
@@ -64,11 +70,36 @@ with hist:
     filters=[d.Acceleration<0,d.Velocity<0,d.Turn,(d.Velocity>0)&(d.Acceleration<0),d.FG.notna(),d.Divergence]
     benchmark=(d.FG<=limit)&((d.SP500<d.MA200) if below else True)
     signal=benchmark&filters[['Slowing velocity','Negative velocity','Turn below zero','Rising but slowing','Any velocity','Divergence'].index(mode)]
-    st.write('Latest close meets rule' if signal.iloc[-1] else 'Latest close does not meet rule')
+    active=bool(signal.iloc[-1])
+    st.subheader('Estimated remaining downside from current levels')
+    st.write(f'Latest paired S&P 500 close • {r.SP500:,.2f} on {r.name:%d %b %Y}')
+    if active:
+        st.success('Signal active at the latest paired close. Levels below apply historical losses to that close.')
+    else:
+        st.info('Signal inactive or required data unavailable. Only historical results are shown.')
     st.caption(f'The low is the first minimum close from day 0 through day {h}. Day 0 counts. Each sample skips overlapping windows and excludes unfinished ones. A low at the end can precede further losses.')
     e=study(d,signal,h)
     if len(e):
         cards([('Episodes',len(e)),('Median sessions to low',f'{e.Sessions.median():g}'),('Median downside',f"{e['Downside %'].median():.2f}%"),('Worst downside',f"{e['Downside %'].min():.2f}%")])
+        losses=-e['Downside %']
+        scenarios=[]
+        for label,q in [('Median',.5),('75th percentile loss',.75),('90th percentile loss',.9),('Worst observed',1)]:
+            loss=max(0.,float(losses.quantile(q)))
+            row={'Historical scenario':label,'Additional downside':f'{-loss:.2f}%' if loss else '0.00%'}
+            if active:
+                row['Implied S&P 500 low']=f'{r.SP500*(1-loss/100):,.2f}'
+            scenarios.append(row)
+        st.table(pd.DataFrame(scenarios).set_index('Historical scenario'))
+        st.caption('Loss percentiles use positive loss magnitudes. Larger percentiles indicate deeper declines. The worst observed loss is no limit on future losses.')
+        st.markdown('#### How often was the signal close already near the low?')
+        proximity=[]
+        for threshold in (2,5,10):
+            count=int((losses<=threshold+1e-10).sum())
+            proximity.append((f'Within {threshold}%',f'{count/len(e):.1%}  ({count}/{len(e)})'))
+        cards(proximity)
+        st.caption(f'Within 2% means the lowest close through session {h} was at least 98% of the signal close. These groups overlap. The study does not capture intraday lows or lows beyond the window.')
+    else:
+        st.info('No completed episodes for this rule. Try a shorter horizon or relax the filters.')
     if len(e)<20: st.warning('Few complete episodes. Small samples can produce unstable frequencies.')
     rows=[]
     for name,m in [('Selected rule',signal),('Extreme fear alone'+(' below MA' if below else ''),benchmark),('All sessions',d.SP500.notna())]:
