@@ -5,7 +5,7 @@ from email.message import EmailMessage
 d,_=analyze(prepare(online()))
 r=d.iloc[-1]
 today=pd.Timestamp.now(tz='America/New_York').date()
-if (today-r.name.date()).days>4: 
+if (today-r.name.date()).days>7: 
     print('Feed stale. Latest',r.name)
     raise SystemExit()
 flags={'Extreme fear entered':d.FG<=20,'Acceleration turned negative':d.Acceleration<0,
