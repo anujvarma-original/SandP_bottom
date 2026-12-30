@@ -40,6 +40,15 @@ def val(x):
     return '—' if pd.isna(x) else f'{x:.1f}'
 cards([('Capitulation',val(r.Capitulation)),('10d stress peak',val(r.Peak)),('Recovery',val(r.Recovery)),('Evidence / 100',val(r.Evidence)),('5d change',fmt(r.Change5))])
 st.caption(f'Coverage  ·  Capitulation {r.CapitulationCoverage}%  /  Recovery {r.RecoveryCoverage}%     •     Research scores, not probabilities')
+with st.expander('How to read these five numbers', expanded=True):
+    st.markdown(f'**Capitulation · {val(r.Capitulation)}** — How intense is selling pressure now? Higher scores reflect deeper price declines, more fear, higher volatility or widening credit spreads.')
+    st.markdown(f'**10d stress peak · {val(r.Peak)}** — The highest capitulation score over the last 10 trading sessions, including today. The window restarts when indicator coverage changes.')
+    st.markdown(f'**Recovery · {val(r.Recovery)}** — How much evidence suggests selling is easing? This combines fear trends, volatility, credit spreads, price recovery and market breadth when available.')
+    st.markdown(f'**Evidence / 100 · {val(r.Evidence)}** — The square root of the stress peak times recovery. A high reading requires both recent stress and signs of recovery. It does not estimate the probability of a bottom.')
+    change_text='Requires five sessions of history with unchanged indicator coverage.' if pd.isna(r.Change5) else f'Evidence moved from {val(d.Evidence.iloc[-6])} five trading sessions ago to {val(r.Evidence)} now.'
+    st.markdown(f'**5d change · {fmt(r.Change5)} points** — {change_text} Positive means evidence strengthened. Negative means it weakened. An old stress peak leaving the window can also lower the score.')
+    if pd.notna(r.Evidence):
+        st.caption(f'Using rounded inputs, √({val(r.Peak)} × {val(r.Recovery)}) ≈ {val(r.Evidence)}. Calculations use full precision.')
 if pd.isna(r.Evidence):
     st.warning('Each score needs at least 65% coverage. Check the breakdown below.')
 elif r.Peak<50:
