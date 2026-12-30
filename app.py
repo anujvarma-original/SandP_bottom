@@ -40,6 +40,52 @@ def val(x):
     return '—' if pd.isna(x) else f'{x:.1f}'
 cards([('Capitulation',val(r.Capitulation)),('10d stress peak',val(r.Peak)),('Recovery',val(r.Recovery)),('Evidence / 100',val(r.Evidence)),('5d change',fmt(r.Change5))])
 st.caption(f'Coverage  ·  Capitulation {r.CapitulationCoverage}%  /  Recovery {r.RecoveryCoverage}%     •     Research scores, not probabilities')
+def market_phase(frame):
+    window=frame.tail(6)
+    first,last=window.iloc[0],window.iloc[-1]
+    def delta(key):
+        if len(window)!=6 or window[key+'Mask'].nunique()!=1 or window[key].isna().any():
+            return np.nan
+        return last[key]-first[key]
+    c,h=delta('Capitulation'),delta('Recovery')
+    p=100*(last.SP500/first.SP500-1) if len(window)==6 else np.nan
+    changes=(c,h,p)
+    if pd.isna(last.Change5) or any(pd.isna(x) for x in changes):
+        return changes,'⚪ Awaiting comparable data','A phase needs six consecutive closes with the same indicators. Individual changes are shown where available.'
+    recent=window.Peak.max()>=40
+    if c>=5 and h<=-5 and p<0:
+        return changes,'🔴 Bottom not yet established','Selling pressure rose, recovery weakened and the index fell. The market could still be searching for a low.'
+    if recent and last.Capitulation<=20 and c<=0 and window.Recovery.tail(3).min()>=60 and p>0 and last.SP500>last.MA10:
+        return changes,'🔵 Possible post-bottom recovery','Selling pressure is low, recovery has held up for three closes and the index is above its 10-day average. The low may already be behind us.'
+    if recent and c<=-5 and h>=5 and p>0 and last.Recovery>=40:
+        return changes,'🟢 Bottom potentially established','Selling pressure eased while recovery and price rose. These moves are consistent with a rebound from a low.'
+    if last.Capitulation>=40 and c<=-5 and h>=0:
+        return changes,'🟠 Bottom potentially forming','Selling pressure remains elevated but has eased. Recovery has held steady or improved.'
+    return changes,'🟡 Mixed or inconclusive','The readings do not clearly distinguish a developing low from a rebound or ordinary trading.'
+
+(c5,h5,p5),phase,reason=market_phase(d)
+st.subheader('Market phase')
+st.markdown('**'+phase+'**')
+st.write(reason)
+cards([('Capitulation · 5d',fmt(c5)),('Recovery · 5d',fmt(h5)),('S&P 500 · 5d',fmt(p5)+'%' if pd.notna(p5) else '—')])
+st.caption('Score changes are in points. The S&P 500 change is the percentage move between closing prices.')
+if pd.notna(r.Change5):
+    k5=r.Peak-d.Peak.iloc[-6]
+    peak_note='An older stress peak left the 10-session window.' if k5<0 else ('A higher stress peak entered the window.' if k5>0 else 'The stress peak held steady.')
+    st.write(f'**What moved the evidence score?** {peak_note} The peak changed by {fmt(k5)} points and recovery by {fmt(h5)} points. Together they moved the score by {fmt(r.Change5)} points.')
+else:
+    st.caption('A change in available indicators restarts the stress window and pauses the combined five-day comparison.')
+with st.expander('How the phase is selected'):
+    st.markdown("""
+These experimental rules use the first match. They cannot confirm a market low. Changes cover five trading sessions.
+
+- **Bottom not yet established** requires capitulation up at least 5 points, recovery down at least 5 and a lower close than five sessions ago.
+- **Possible post-bottom recovery** requires recent stress, capitulation at or below 20 and flat or falling, recovery at least 60 for three closes, and a positive index return with price above the 10-day average.
+- **Bottom potentially established** requires recent stress, capitulation down at least 5, recovery up at least 5 to 40 or higher, and a positive index return.
+- **Bottom potentially forming** requires capitulation of at least 40 after easing by 5 or more points, with recovery steady or improving.
+- Other combinations are mixed. Recent stress means the rolling stress peak reached 40 or more at least once from five sessions ago through today.
+""")
+
 def current_readings(r):
     bands = [
         ('Capitulation', r.Capitulation, [
@@ -63,9 +109,9 @@ def current_readings(r):
     if pd.isna(r.Change5):
         meaning = '⚪ No comparable reading five sessions ago'
     elif float(change) < 0:
-        meaning = '🔴 Bottom evidence is weakening'
+        meaning = 'Evidence score fell · see market phase above'
     elif float(change) > 0:
-        meaning = '🟢 Bottom evidence is strengthening'
+        meaning = 'Evidence score rose · see market phase above'
     else:
         change, meaning = '0.00', '🟡 Bottom evidence is unchanged'
     rows.append(['5d change', change, meaning])
@@ -85,12 +131,6 @@ with st.expander('How to read these five numbers', expanded=False):
         st.caption(f'Using rounded inputs, √({val(r.Peak)} × {val(r.Recovery)}) ≈ {val(r.Evidence)}. Calculations use full precision.')
 if pd.isna(r.Evidence):
     st.warning('Each score needs at least 65% coverage. Check the breakdown below.')
-elif r.Peak<=40:
-    st.info('Limited recent stress. Recovery alone offers little evidence of a bottom.')
-elif r.Recovery<=40:
-    st.warning('Recovery evidence remains limited.')
-else:
-    st.info('Recent stress and signs of recovery overlap. Check historical outcomes below.')
 cards([('Fear & Greed',f'{r.FG:.1f}'),(f'{n}d fear velocity',fmt(r.Velocity)),('Acceleration',fmt(r.Acceleration)),('S&P vs 200d MA',fmt(100*(r.SP500/r.MA200-1))+'%'),('Legacy points',f'{r.Points} / {r.Available}')])
 with st.expander(f'How to read {n}d fear velocity'):
     prior=d.FG.iloc[-n-1]
