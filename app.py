@@ -16,7 +16,7 @@ if st.sidebar.button('Refresh online data'):
 n=st.sidebar.select_slider('Velocity window • sessions',[1,3,5,10,20],value=3)
 limit=st.sidebar.slider('Extreme fear • FG at or below',10,40,20)
 span=st.sidebar.selectbox('Chart history',[63,126,252,504,2520],index=2)
-st.caption('STOCKANALYSIS.ORG   /   MARKET RESEARCH                                      •   S&P 500')
+st.caption('ANUJ.COM   /   MARKET RESEARCH                                      •   S&P 500')
 st.title('Fear Velocity')
 try:
     raw=pd.read_csv(upload,index_col='Date',parse_dates=True) if upload else load()
@@ -25,6 +25,8 @@ except Exception as e:
     st.error(f'Data unavailable. Check the source or upload daily data. {e}')
     st.stop()
 d,rules=analyze(base,n,limit)
+from dual import scores,outcomes
+d,groups=scores(d)
 r=d.iloc[-1]
 st.caption(f"{'Uploaded CSV' if upload else 'FRED + community Fear & Greed archive'}   ·   Latest paired close {r.name:%d %b %Y}   ·   {len(d):,} sessions   ·   {d.FG.isna().sum()} missing sentiment readings")
 if (pd.Timestamp.now(tz='America/New_York').tz_localize(None).normalize()-r.name).days>3 or raw.SP500.last_valid_index()>r.name:
@@ -34,7 +36,19 @@ def fmt(x):
 def cards(pairs):
     for c,(k,x) in zip(st.columns(len(pairs)),pairs):
         c.metric(k,x,border=True)
-cards([('Fear & Greed',f'{r.FG:.1f}'),(f'{n}d fear velocity',fmt(r.Velocity)),('Acceleration',fmt(r.Acceleration)),('S&P vs 200d MA',fmt(100*(r.SP500/r.MA200-1))+'%'),('Evidence points',f'{r.Points} / {r.Available}')])
+def val(x):
+    return '—' if pd.isna(x) else f'{x:.1f}'
+cards([('Capitulation',val(r.Capitulation)),('10d stress peak',val(r.Peak)),('Recovery',val(r.Recovery)),('Evidence / 100',val(r.Evidence)),('5d change',fmt(r.Change5))])
+st.caption(f'Coverage  ·  Capitulation {r.CapitulationCoverage}%  /  Recovery {r.RecoveryCoverage}%     •     Research scores, not probabilities')
+if pd.isna(r.Evidence):
+    st.warning('Each score needs at least 65% coverage. Check the breakdown below.')
+elif r.Peak<50:
+    st.info('Limited recent stress. Recovery alone offers little evidence of a bottom.')
+elif r.Recovery<40:
+    st.warning('Elevated recent stress with limited recovery evidence.')
+else:
+    st.info('Recent stress and signs of recovery overlap. Check historical outcomes below.')
+cards([('Fear & Greed',f'{r.FG:.1f}'),(f'{n}d fear velocity',fmt(r.Velocity)),('Acceleration',fmt(r.Acceleration)),('S&P vs 200d MA',fmt(100*(r.SP500/r.MA200-1))+'%'),('Legacy points',f'{r.Points} / {r.Available}')])
 with st.expander(f'How to read {n}d fear velocity'):
     prior=d.FG.iloc[-n-1]
     st.write(f'Average change in fear per trading session = (Fear & Greed {n} sessions ago − latest Fear & Greed) ÷ {n}.')
@@ -45,10 +59,25 @@ st.subheader(r.Phase)
 st.write(f"Fear is {r.Fear:.1f} out of 100. Positive velocity means fear is rising. Negative acceleration means velocity is falling. Extreme fear streak • {r.Streak} sessions.")
 if r.Divergence: st.info('S&P closed below its previous 20-session low while fear stayed below its prior peak.')
 if r.FG>limit: st.caption('Outside the selected extreme fear zone. The study below describes past episodes only.')
-tab,hist,detail=st.tabs(['Market pulse','Bottom study','Evidence & data'])
+dual,tab,hist,detail=st.tabs(['Dual scores','Market pulse','Bottom study','Evidence & data'])
+with dual:
+    cards([('Evidence points / session',fmt(r.Speed)),('Points / session²',fmt(r.Accel))])
+    st.line_chart(d[['Capitulation','Recovery','Evidence']].tail(span),color=['#c47722','#009689','#173a54'])
+    st.caption('Evidence is the geometric mean of the trailing 10-session capitulation peak and current recovery. Speed averages five sessions. Acceleration compares consecutive five-session speeds. Input changes reset these windows.')
+    st.subheader('What contributed today?')
+    st.dataframe(pd.DataFrame([[name,k,val(r[k]),w] for name,items in groups.items() for k,(_,w) in items.items()],columns=['Score','Indicator','Earned','Maximum']),hide_index=True)
+    st.caption('A dash indicates unavailable data. Each score divides earned points by available weight. Breadth requires a CSV. The fear threshold controls the original study and benchmark. Dual scores use a continuous fear scale.')
+    st.subheader('How close was the next low?')
+    hold=st.toggle('Use only the final 30% of dates for evaluation',value=True)
+    stress_only=st.toggle('Require a drawdown of at least 5% from the 252-session high')
+    results=outcomes(d,hold,stress_only)
+    if results.iloc[3:5].Episodes.sum()<10: st.warning('Fewer than 10 observations above 60. High scores have too little history to judge reliability.')
+    st.dataframe(results,hide_index=True)
+    st.caption('Same indicators as today. Each row takes the first eligible close and skips 60 sessions. Rows can overlap. Bands include the upper bound. Within 2% means no close more than 2% below entry through day 40. Returns use day 60. Small samples are unreliable. Fixed rules, no model fitting.')
+    st.download_button('Export score study',results.to_csv(index=False),'score-study.csv')
 with tab:
     z=d.tail(span)
-    fig=make_subplots(rows=5,cols=1,shared_xaxes=True,vertical_spacing=.055,row_heights=[.35,.2,.16,.16,.13],subplot_titles=['S&P 500  /  closing price','Fear & Greed  /  lower means more fear','Fear velocity  /  points per session','Acceleration  /  points per session²','Evidence  /  earned and available'])
+    fig=make_subplots(rows=5,cols=1,shared_xaxes=True,vertical_spacing=.055,row_heights=[.35,.2,.16,.16,.13],subplot_titles=['S&P 500  /  closing price','Fear & Greed  /  lower means more fear','Fear velocity  /  points per session','Acceleration  /  points per session²','Evidence  /  legacy earned and available'])
     for i,k,color in [(1,'SP500','#123d43'),(1,'MA20','#0a9883'),(1,'MA50','#dba449'),(1,'MA200','#9b687b'),(2,'FG','#00796d'),(5,'Available','#bbc8c4'),(5,'Points','#00796d')]:
         fig.add_trace(go.Scatter(x=z.index,y=z[k],name=k,mode='lines',line=dict(color=color,width=2),showlegend=i==1),i,1)
     q=z[z.Divergence]
@@ -110,7 +139,7 @@ with hist:
     st.dataframe(e,hide_index=True)
     st.download_button('Export episodes',e.to_csv(index=False),'episodes.csv')
 with detail:
-    st.write('Evidence points are a checklist, not calibrated odds. Missing inputs reduce the available total. Breadth requires an upload.')
+    st.write('Legacy evidence points are a checklist, not calibrated odds. Missing inputs reduce the available total. Breadth requires an upload.')
     st.table([{'Condition':k,'Weight':w,'Latest':'Unavailable' if pd.isna(s.iloc[-1]) else 'Yes' if s.iloc[-1] else 'No'} for k,(s,w) in rules.items()])
     st.write('Fear = 100 − FG. Velocity is the change in fear over the selected window divided by its length. Acceleration applies the same calculation to velocity. Gaps invalidate affected windows.')
     st.caption('Sources • [Fear & Greed archive](https://github.com/whit3rabbit/fear-greed-data) · [S&P](https://fred.stlouisfed.org/series/SP500) · [VIX](https://fred.stlouisfed.org/series/VIXCLS) · [High yield](https://fred.stlouisfed.org/series/BAMLH0A0HYM2)')

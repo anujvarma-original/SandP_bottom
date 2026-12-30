@@ -1,10 +1,10 @@
 from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
-import requests
 import pandas as pd
 import numpy as np
 
 def fetch(k):
+    import requests
     fg=k=='FG'
     url=('https://raw.githubusercontent.com/whit3rabbit/fear-greed-data/main/fear-greed.csv'
          if fg else 'https://fred.stlouisfed.org/graph/fredgraph.csv?id='+k)
