@@ -40,7 +40,41 @@ def val(x):
     return '—' if pd.isna(x) else f'{x:.1f}'
 cards([('Capitulation',val(r.Capitulation)),('10d stress peak',val(r.Peak)),('Recovery',val(r.Recovery)),('Evidence / 100',val(r.Evidence)),('5d change',fmt(r.Change5))])
 st.caption(f'Coverage  ·  Capitulation {r.CapitulationCoverage}%  /  Recovery {r.RecoveryCoverage}%     •     Research scores, not probabilities')
-with st.expander('How to read these five numbers', expanded=True):
+def current_readings(r):
+    bands = [
+        ('Capitulation', r.Capitulation, [
+            '🟢 Very little current selling pressure', '🟢 Mild selling pressure',
+            '🟠 Moderate selling pressure', '🔴 Heavy selling pressure', '🔴 Extreme selling pressure']),
+        ('10d stress peak', r.Peak, [
+            '🟢 Very little recent stress', '🟢 Mild stress occurred recently',
+            '🟠 Moderate stress occurred recently', '🔴 High stress occurred recently', '🔴 Extreme stress occurred recently']),
+        ('Recovery', r.Recovery, [
+            '🔴 Very little evidence of recovery', '🟠 Limited evidence of recovery',
+            '🟡 Some evidence of recovery', '🟢 Strong evidence of recovery', '🟢 Very strong evidence of recovery']),
+        ('Evidence / 100', r.Evidence, [
+            '🔴 Very little evidence of a market bottom', '🟠 Limited evidence of a market bottom',
+            '🟡 Mixed evidence of a market bottom', '🟢 Strong evidence of a market bottom', '🟢 Very strong evidence of a market bottom'])]
+    rows = []
+    for label, x, labels in bands:
+        shown = val(x)
+        meaning = '⚪ Insufficient data' if pd.isna(x) else labels[sum(float(shown) > edge for edge in (20,40,60,80))]
+        rows.append([label, shown, meaning])
+    change = fmt(r.Change5)
+    if pd.isna(r.Change5):
+        meaning = '⚪ No comparable reading five sessions ago'
+    elif float(change) < 0:
+        meaning = '🔴 Bottom evidence is weakening'
+    elif float(change) > 0:
+        meaning = '🟢 Bottom evidence is strengthening'
+    else:
+        change, meaning = '0.00', '🟡 Bottom evidence is unchanged'
+    rows.append(['5d change', change, meaning])
+    return pd.DataFrame(rows, columns=['Indicator','Reading','Interpretation'])
+
+st.subheader('Understanding your current readings')
+st.table(current_readings(r))
+st.caption('The four scores use descriptive bands ending at 20, 40, 60, 80 and 100. The last row shows the direction of change in evidence points over five trading sessions.')
+with st.expander('How to read these five numbers', expanded=False):
     st.markdown(f'**Capitulation · {val(r.Capitulation)}** — How intense is selling pressure now? Higher scores reflect deeper price declines, more fear, higher volatility or widening credit spreads.')
     st.markdown(f'**10d stress peak · {val(r.Peak)}** — The highest capitulation score over the last 10 trading sessions, including today. The window restarts when indicator coverage changes.')
     st.markdown(f'**Recovery · {val(r.Recovery)}** — How much evidence suggests selling is easing? This combines fear trends, volatility, credit spreads, price recovery and market breadth when available.')
@@ -51,10 +85,10 @@ with st.expander('How to read these five numbers', expanded=True):
         st.caption(f'Using rounded inputs, √({val(r.Peak)} × {val(r.Recovery)}) ≈ {val(r.Evidence)}. Calculations use full precision.')
 if pd.isna(r.Evidence):
     st.warning('Each score needs at least 65% coverage. Check the breakdown below.')
-elif r.Peak<50:
+elif r.Peak<=40:
     st.info('Limited recent stress. Recovery alone offers little evidence of a bottom.')
-elif r.Recovery<40:
-    st.warning('Elevated recent stress with limited recovery evidence.')
+elif r.Recovery<=40:
+    st.warning('Recovery evidence remains limited.')
 else:
     st.info('Recent stress and signs of recovery overlap. Check historical outcomes below.')
 cards([('Fear & Greed',f'{r.FG:.1f}'),(f'{n}d fear velocity',fmt(r.Velocity)),('Acceleration',fmt(r.Acceleration)),('S&P vs 200d MA',fmt(100*(r.SP500/r.MA200-1))+'%'),('Legacy points',f'{r.Points} / {r.Available}')])
