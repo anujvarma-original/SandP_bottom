@@ -40,6 +40,53 @@ def val(x):
     return '—' if pd.isna(x) else f'{x:.1f}'
 cards([('Capitulation',val(r.Capitulation)),('10d stress peak',val(r.Peak)),('Recovery',val(r.Recovery)),('Evidence / 100',val(r.Evidence)),('5d change',fmt(r.Change5))])
 st.caption(f'Coverage  ·  Capitulation {r.CapitulationCoverage}%  /  Recovery {r.RecoveryCoverage}%     •     Research scores, not probabilities')
+def current_readings(r, prior):
+    bands = [
+        ('Capitulation', r.Capitulation, [
+            '🟢 Very little current selling pressure', '🟢 Mild selling pressure',
+            '🟠 Moderate selling pressure', '🔴 Heavy selling pressure', '🔴 Extreme selling pressure']),
+        ('10d stress peak', r.Peak, [
+            '🟢 Very little recent stress', '🟢 Mild stress occurred recently',
+            '🟠 Moderate stress occurred recently', '🔴 High stress occurred recently', '🔴 Extreme stress occurred recently']),
+        ('Recovery', r.Recovery, [
+            '🔴 Very little evidence of recovery', '🟠 Limited evidence of recovery',
+            '🟡 Some evidence of recovery', '🟢 Strong evidence of recovery', '🟢 Very strong evidence of recovery']),
+        ('Evidence / 100', r.Evidence, [
+            '🔴 Very little evidence of a market bottom', '🟠 Limited evidence of a market bottom',
+            '🟡 Mixed evidence of a market bottom', '🟢 Strong evidence of a market bottom', '🟢 Very strong evidence of a market bottom'])]
+    rows = []
+    for label, x, labels in bands:
+        shown = val(x)
+        meaning = '⚪ Insufficient data' if pd.isna(x) else labels[sum(float(shown) > edge for edge in (20,40,60,80))]
+        if pd.notna(x):
+            if label=='10d stress peak' and pd.notna(r.Capitulation):
+                meaning += f'. Current pressure is {x-r.Capitulation:.1f} points below this peak.' if x-r.Capitulation>=.05 else '. Current pressure is at the recent peak.'
+            if label=='Evidence / 100':
+                meaning += '. This score is not a probability.'
+        rows.append([label, shown, meaning])
+    change = fmt(r.Change5)
+    if pd.isna(r.Change5):
+        meaning = '⚪ No comparable reading five sessions ago'
+    elif float(change) < 0:
+        meaning = f'↘ Fell from {prior.Evidence:.2f} to {r.Evidence:.2f}. This alone cannot tell us whether prices will fall further.'
+    elif float(change) > 0:
+        meaning = f'↗ Rose from {prior.Evidence:.2f} to {r.Evidence:.2f}. A higher score alone cannot confirm a bottom.'
+    else:
+        change, meaning = '0.00', '🟡 Bottom evidence is unchanged'
+    rows.append(['5d change', change, meaning])
+    table=pd.DataFrame(rows, columns=['Indicator','Reading','Interpretation'])
+    table.insert(2,'What it measures',[
+        'Selling pressure at the latest close',
+        'Highest capitulation score over the last 10 trading sessions, or since coverage changed',
+        'How strongly fear, credit and price signals point to recovery',
+        'How much recent stress and current recovery support a possible bottom',
+        'Change in the evidence score over five trading sessions, in points'])
+    return table
+
+st.subheader('Understanding your current readings')
+st.table(current_readings(r, d.iloc[-6]))
+st.caption('The four scores use descriptive bands ending at 20, 40, 60, 80 and 100. The last row shows the direction of change in evidence points over five trading sessions.')
+
 def market_phase(frame):
     window=frame.tail(6)
     first,last=window.iloc[0],window.iloc[-1]
@@ -86,40 +133,6 @@ These experimental rules use the first match. They cannot confirm a market low. 
 - Other combinations are mixed. Recent stress means the rolling stress peak reached 40 or more at least once from five sessions ago through today.
 """)
 
-def current_readings(r):
-    bands = [
-        ('Capitulation', r.Capitulation, [
-            '🟢 Very little current selling pressure', '🟢 Mild selling pressure',
-            '🟠 Moderate selling pressure', '🔴 Heavy selling pressure', '🔴 Extreme selling pressure']),
-        ('10d stress peak', r.Peak, [
-            '🟢 Very little recent stress', '🟢 Mild stress occurred recently',
-            '🟠 Moderate stress occurred recently', '🔴 High stress occurred recently', '🔴 Extreme stress occurred recently']),
-        ('Recovery', r.Recovery, [
-            '🔴 Very little evidence of recovery', '🟠 Limited evidence of recovery',
-            '🟡 Some evidence of recovery', '🟢 Strong evidence of recovery', '🟢 Very strong evidence of recovery']),
-        ('Evidence / 100', r.Evidence, [
-            '🔴 Very little evidence of a market bottom', '🟠 Limited evidence of a market bottom',
-            '🟡 Mixed evidence of a market bottom', '🟢 Strong evidence of a market bottom', '🟢 Very strong evidence of a market bottom'])]
-    rows = []
-    for label, x, labels in bands:
-        shown = val(x)
-        meaning = '⚪ Insufficient data' if pd.isna(x) else labels[sum(float(shown) > edge for edge in (20,40,60,80))]
-        rows.append([label, shown, meaning])
-    change = fmt(r.Change5)
-    if pd.isna(r.Change5):
-        meaning = '⚪ No comparable reading five sessions ago'
-    elif float(change) < 0:
-        meaning = 'Evidence score fell · see market phase above'
-    elif float(change) > 0:
-        meaning = 'Evidence score rose · see market phase above'
-    else:
-        change, meaning = '0.00', '🟡 Bottom evidence is unchanged'
-    rows.append(['5d change', change, meaning])
-    return pd.DataFrame(rows, columns=['Indicator','Reading','Interpretation'])
-
-st.subheader('Understanding your current readings')
-st.table(current_readings(r))
-st.caption('The four scores use descriptive bands ending at 20, 40, 60, 80 and 100. The last row shows the direction of change in evidence points over five trading sessions.')
 with st.expander('How to read these five numbers', expanded=False):
     st.markdown(f'**Capitulation · {val(r.Capitulation)}** — How intense is selling pressure now? Higher scores reflect deeper price declines, more fear, higher volatility or widening credit spreads.')
     st.markdown(f'**10d stress peak · {val(r.Peak)}** — The highest capitulation score over the last 10 trading sessions, including today. The window restarts when indicator coverage changes.')
