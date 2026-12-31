@@ -29,8 +29,73 @@ from dual import scores,outcomes
 d,groups=scores(d)
 r=d.iloc[-1]
 st.caption(f"{'Uploaded CSV' if upload else 'FRED + community Fear & Greed archive'}   ·   Latest paired close {r.name:%d %b %Y}   ·   {len(d):,} sessions   ·   {d.FG.isna().sum()} missing sentiment readings")
-if (pd.Timestamp.now(tz='America/New_York').tz_localize(None).normalize()-r.name).days>3 or raw.SP500.last_valid_index()>r.name:
+delayed = (pd.Timestamp.now(tz='America/New_York').tz_localize(None).normalize()-r.name).days>3 or raw.SP500.last_valid_index()>r.name
+if delayed:
     st.warning('Data may be delayed. Check the paired date before interpreting signals.')
+def paper_signals(d):
+    p=d.SP500
+    valid=(d.CapitulationCoverage==100)&(d.RecoveryCoverage>=85)&d.FG.notna()&d.Evidence.notna()
+    ready=valid.rolling(10).sum().eq(10)&d.Profile.rolling(10).min().eq(d.Profile.rolling(10).max())
+    checks=pd.DataFrame({
+        'Recent stress peak ≥ 40':d.Peak>=40,
+        'Recovery ≥ 45':d.Recovery>=45,
+        'Recovery up ≥ 5 points over 5 sessions':d.Recovery.diff(5)>=5,
+        'Close above 10-day average':p>d.MA10,
+        'Two closes below 20-day average':(p<d.MA20)&(p.shift()<d.MA20.shift()),
+        'Recovery below 35':d.Recovery<35})
+    enter=checks.iloc[:,:4].all(axis=1)
+    leave=checks.iloc[:,4:].all(axis=1)
+    held=False
+    log=[]
+    for ok,buy,sell in zip(ready,enter,leave):
+        before=held
+        if not ok: action='WAIT'
+        elif held and sell: action,held='SELL',False
+        elif not held and buy: action,held='BUY',True
+        else: action='HOLD' if held else 'STAY OUT'
+        log.append((action,int(before)))
+    book=pd.DataFrame(log,index=d.index,columns=['Signal','Invested at close'])
+    # At close t execute the instruction generated at t-1.
+    pos=book['Invested at close']
+    book['Execution']=book.Signal.shift().where(pos.diff().abs().eq(1),'')
+    book['Close']=p
+    book['Ready']=ready
+    return book,checks
+
+def paper_panel(d,stale):
+    book,checks=paper_signals(d)
+    action='WAIT' if stale else book.Signal.iloc[-1]
+    held=bool(book['Invested at close'].iloc[-1])
+    explanations={'BUY':'Enter at the next close. All four entry conditions passed.',
+        'SELL':'Exit to cash at the next close. Both exit conditions passed.',
+        'HOLD':'Remain invested. The two exit conditions have not both occurred.',
+        'STAY OUT':'Remain in cash. At least one entry condition is missing.',
+        'WAIT':'Data is delayed.' if stale else 'Insufficient comparable inputs. Keep the existing simulated position.'}
+    st.subheader('S&P 500 · paper trading')
+    st.markdown(f'**{action}**  ·  {explanations[action]}')
+    st.caption(f"Model position at {book.index[-1]:%d %b %Y} close · {'Invested' if held else 'Cash'}  |  Experimental rules · No orders placed")
+    with st.expander('Signal checklist and historical results',expanded=False):
+        st.table(pd.DataFrame({'Rule':['Buy']*4+['Sell']*2,'Condition':checks.columns,
+            'Latest':['Paused' if action=='WAIT' else ('Pass' if v else 'Fail') for v in checks.iloc[-1]]}))
+        st.caption('Decisions require 10 consecutive rows with consistent inputs, full capitulation coverage and at least 85% recovery coverage. Breadth is optional. WAIT freezes new decisions. A prior order still executes at the next observed close.')
+        if not book.Ready.any():
+            st.info('No eligible dates. Supply at least 261 sessions with sentiment, VIX and credit spreads.')
+            return
+        b=book.loc[book.Ready.idxmax():].copy()
+        pos=b['Invested at close']
+        returns=b.Close.pct_change().fillna(0)
+        curve=pd.DataFrame({'Model':((1+returns*pos.shift(fill_value=0))*(1-.0005*pos.diff().abs().fillna(0))).cumprod(),
+                            'Buy and hold':b.Close/b.Close.iloc[0]})
+        trades=b.loc[b.Execution!='',['Execution','Close']]
+        st.write(f"From {b.index[0]:%d %b %Y} · {sum(b.Execution=='SELL')} completed trades · {sum(~b.Ready)} paused sessions")
+        st.table(pd.DataFrame({'Cumulative return':(curve.iloc[-1]-1).map('{:.2%}'.format),
+            'Worst drawdown':(curve/curve.cummax()-1).min().map('{:.2%}'.format)}))
+        st.line_chart(curve*100)
+        st.caption('Both start at 100. Model starts in cash and pays 0.05% per switch. Benchmark tracks the index without costs. No dividends, cash interest or taxes. Historical data may be revised. This is an exploratory simulation with no out-of-sample validation.')
+        st.dataframe(trades.tail(15).iloc[::-1])
+        st.download_button('Export daily signals and results',b.join(curve).to_csv(),'paper-trades.csv')
+
+paper_panel(d,delayed)
 def fmt(x):
     return '—' if pd.isna(x) else f'{x:+.2f}'
 def cards(pairs):
@@ -61,8 +126,25 @@ def current_readings(r, prior):
         if pd.notna(x):
             if label=='10d stress peak' and pd.notna(r.Capitulation):
                 meaning += f'. Current pressure is {x-r.Capitulation:.1f} points below this peak.' if x-r.Capitulation>=.05 else '. Current pressure is at the recent peak.'
+            if label=='Recovery':
+                names={'Fear turn':'fear started easing','Slowing fear':'fear momentum slowed','Price / fear divergence':'a new price low came with less fear','VIX retreat':'volatility eased','Credit spread retreat':'credit spreads narrowed','Breadth rebound':'more stocks regained their 50-day average','Above 10d MA':'the index closed above its 10-day average'}
+                inputs=groups['Recovery']
+                active=sorted([k for k in inputs if r[k]>0],key=lambda k:-r[k])
+                earned=sum(r[k] for k in active)
+                meaning+=f'. The signals earned {earned:.2f} of {int(r.RecoveryCoverage)} available points.'
+                if active:
+                    meaning+=' The strongest signs were that '+' and '.join(names[k] for k in active[:2])+'.'
+                if x<=40:
+                    meaning+=' There is little support for a sustained rebound yet.'
             if label=='Evidence / 100':
-                meaning += '. This score is not a probability.'
+                meaning+=f'. Stress peaked at {val(r.Peak)} and recovery scored {val(r.Recovery)}.'
+                if r.Peak<r.Recovery:
+                    meaning+=' The lower stress peak pulls the combined score down.'
+                elif r.Peak>r.Recovery:
+                    meaning+=' The weaker recovery reading pulls the combined score down.'
+                if x<=40:
+                    meaning+=' A low score alone does not predict further losses.'
+                meaning+=' This is not a probability.'
         rows.append([label, shown, meaning])
     change = fmt(r.Change5)
     if pd.isna(r.Change5):
@@ -78,13 +160,19 @@ def current_readings(r, prior):
     table.insert(2,'What it measures',[
         'Selling pressure at the latest close',
         'Highest capitulation score over the last 10 trading sessions, or since coverage changed',
-        'How strongly fear, credit and price signals point to recovery',
-        'How much recent stress and current recovery support a possible bottom',
+        'Are selling pressures easing and prices rebounding? Available signals are scaled to 100.',
+        'Did a sell-off coincide with signs of recovery? The score is the square root of stress peak × recovery.',
         'Change in the evidence score over five trading sessions, in points'])
     return table
 
 st.subheader('Understanding your current readings')
 st.table(current_readings(r, d.iloc[-6]))
+peak_days=min(10,int(d.Profile.iloc[::-1].eq(r.Profile).cummin().sum()))
+if peak_days<10:
+    st.caption(f'Only {peak_days} of 10 sessions have comparable coverage since the last reset. The stress peak and evidence score may miss earlier selling pressure.')
+with st.expander('Which recovery signals earned points?'):
+    st.table(pd.DataFrame([[k,val(r[k]),w if pd.notna(r[k]) else 'Unavailable'] for k,(_,w) in groups['Recovery'].items()],columns=['Signal','Earned','Available']).astype(str))
+    st.caption('A dash means the signal was excluded. Zero means data was available but the signal earned no points.')
 st.caption('The four scores use descriptive bands ending at 20, 40, 60, 80 and 100. The last row shows the direction of change in evidence points over five trading sessions.')
 
 def market_phase(frame):
